@@ -11,14 +11,15 @@ import requests
 from backend.util.constant import image_dir
 from backend.util.file import get_config
 
-async def generate_image(lines):
+async def generate_image(lines, character_seeds=None):
     url = get_config()['address3']
     api = get_config()['comfyuiNodeApi']
     task_id_to_file = {}
     task_status = {}
     for i, p in enumerate(lines):
         try:
-            prompt_id = post_prompt(p, api, url)
+            seed = character_seeds.get(i) if character_seeds else None
+            prompt_id = post_prompt(p, api, url, seed)
             task_id_to_file[prompt_id] = i
             task_status[prompt_id] = False
         except Exception as e:
@@ -27,13 +28,13 @@ async def generate_image(lines):
     await monitor_tasks(task_id_to_file, task_status, url)
 
 
-async def generate_single_image(content, i):
+async def generate_single_image(content, i, character_seed=None):
     url = get_config()['address3']
     api = get_config()['comfyuiNodeApi']
     task_id_to_file = {}
     task_status = {}
 
-    prompt_id = post_prompt(content, api, url)
+    prompt_id = post_prompt(content, api, url, character_seed)
     task_id_to_file[prompt_id] = i
     task_status[prompt_id] = False
     await monitor_tasks(task_id_to_file, task_status, url)
@@ -94,19 +95,23 @@ def prompt_history(prompt_id, url, order):
         logging.error(e)
         raise
 
-def generate_random_seed(copyed_data, p):
-    random_number = random.randint(1, 10 ** 15 - 1)
+def generate_random_seed(copyed_data, p, custom_seed=None):
+    random_number = custom_seed if custom_seed else random.randint(1, 10 ** 15 - 1)
     if isinstance(copyed_data, dict):
         for key, value in copyed_data.items():
             if key == "noise_seed":
                 copyed_data[key] = random_number
             elif isinstance(value, (dict, list)):
-                generate_random_seed(value, p)
+                generate_random_seed(value, p, custom_seed)
     elif isinstance(copyed_data, list):
         for index, item in enumerate(copyed_data):
             if isinstance(item, (dict, list)):
-                generate_random_seed(item, p)
+                generate_random_seed(item, p, custom_seed)
     return copyed_data
+
+def set_character_seed(copyed_data, character_seed):
+    """为角色设置特定的种子数"""
+    return generate_random_seed(copyed_data, None, character_seed)
 
 def replace_prompt_in_map(copyed_data, p):
     target_value = "$prompt$"
@@ -124,10 +129,10 @@ def replace_prompt_in_map(copyed_data, p):
                 copyed_data[index] = item.replace(target_value, p)
     return copyed_data
 
-def post_prompt(prompt, apiRaw, url):
+def post_prompt(prompt, apiRaw, url, custom_seed=None):
     try:
         api1 = replace_prompt_in_map(copy.deepcopy(apiRaw), prompt)
-        api = generate_random_seed(copy.deepcopy(api1), prompt)
+        api = generate_random_seed(copy.deepcopy(api1), prompt, custom_seed)
         payload = {
             "prompt": api,
         }

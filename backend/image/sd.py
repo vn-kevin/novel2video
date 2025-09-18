@@ -1,12 +1,14 @@
 import json
 import logging
 import os
+import asyncio
 
 import requests
 import base64
 
 from backend.util.constant import image_dir
 from backend.util.file import get_config
+from backend.util.character_seeds import get_seeds_for_prompts, match_characters_in_prompt, get_character_seeds
 
 
 async def generate_image(prompt: str, seed: int, width: int, height: int, order):
@@ -25,7 +27,7 @@ async def generate_image(prompt: str, seed: int, width: int, height: int, order)
                 # "sd_model_checkpoint":"xl_Dream Anime XL _ 筑梦动漫XL_v4.0 - 余晖缱绻_Dream Anime XL _ 筑梦动漫XL_v4.0 - 余晖缱绻",
                 # "sd_vae": "None",
             # },
-            "seed":-1,
+            "seed": seed if seed > 0 else -1,
             "enable_hr": True,
             "hr_scale": 2,
             "denoising_strength": 0.7,
@@ -81,6 +83,32 @@ async def generate_image(prompt: str, seed: int, width: int, height: int, order)
         return
 
     logging.info(f"Image saved to {output_filename}")
+
+async def generate_images_batch(lines, character_seeds=None):
+    """批量生成图片，支持角色种子"""
+
+    # SD通常不支持太高的并发，所以逐个生成
+    for i, prompt in enumerate(lines):
+        # 获取对应的种子
+        seed = character_seeds.get(i, 114514191981) if character_seeds else 114514191981
+
+        # 逐个生成图片
+        await generate_image(prompt, seed, 512, 512, i)
+
+        # 添加小延迟避免服务器压力
+        await asyncio.sleep(0.5)
+
+async def generate_single_image_with_character_seed(prompt: str, order, custom_seed=None):
+    """生成单张图片，支持角色种子自动匹配"""
+
+    # 如果没有提供自定义种子，尝试从内容中匹配角色
+    if custom_seed is None:
+        character_seeds = get_character_seeds()
+        custom_seed = match_characters_in_prompt(prompt, character_seeds)
+
+    final_seed = custom_seed if custom_seed else 114514191981
+
+    await generate_image(prompt, final_seed, 512, 512, order)
 
 # {
 #     "prompt": "",

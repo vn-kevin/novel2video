@@ -3,7 +3,7 @@ from flask import Flask, send_from_directory
 from flask_cors import CORS
 import logging
 
-from backend.rest_handler.character import get_local_characters, get_new_characters, get_random_appearance, put_characters
+from backend.rest_handler.character import get_local_characters, get_new_characters, get_random_appearance, put_characters, generate_character_preview
 from backend.rest_handler.image import generate_images, get_local_images, generate_single_image
 from backend.rest_handler.init import get_initial, get_novel_fragments, load_novel, save_combined_fragments, save_novel, \
     save_prompt, load_prompt, get_model_config, save_model_config
@@ -86,6 +86,10 @@ def api_put_characters():
 @app.route('/api/novel/characters/random', methods=['GET'])  # 生成随机角色
 def api_get_random_appearance():
     return get_random_appearance()
+
+@app.route('/api/novel/characters/preview', methods=['POST'])  # 生成角色预览
+def api_generate_character_preview():
+    return generate_character_preview()
 
 # 获取小说文本
 @app.route('/api/novel/load', methods=['GET'])

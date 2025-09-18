@@ -21,9 +21,9 @@ async def async_generate_images(lines):
         raise e
 
 
-async def async_generate_image_single(content, index):
+async def async_generate_image_single(content, index, seed=None):
     try:
-        await generate_images_single(content, index,)
+        await generate_images_single(content, index, seed)
     except Exception as e:
         logging.error(e)
         raise
@@ -65,8 +65,11 @@ def generate_single_image():
         req = request.get_json()
         if not req or 'index' not in req or 'content' not in req:
             return jsonify({"error": "parse request body failed"}), 400
+
+        # 支持可选的种子参数
+        seed = req.get('seed')
         file = os.path.join("/images", str(req['index'])+'.png')
-        asyncio.run(async_generate_image_single(req['content'], req['index']))
+        asyncio.run(async_generate_image_single(req['content'], req['index'], seed))
     except Exception as e:
         return handle_error("Failed to read fragments", e)
     return jsonify({"status": "Image generation started", "url":file}), 200

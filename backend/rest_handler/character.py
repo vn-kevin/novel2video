@@ -2,11 +2,14 @@ import os
 import json
 import logging
 import shutil
+import random
+import time
 
 from flask import Flask, request, jsonify
 
 from backend.llm.llm import query_llm
 from backend.util.constant import character_dir, prompts_dir, novel_fragments_dir
+from backend.image.image import generate_character_preview
 
 extract_character_sys = """
 	#Task: #
@@ -43,11 +46,19 @@ def get_new_characters():
             prompt = ''.join(lines[i:end])
             response = query_llm(prompt, extract_character_sys, "doubao", 0.01, 8192)
             for character in response.split('/'):
-                character_map[character.strip()] = character.strip()
+                if character.strip():
+                    # 为每个角色创建完整的数据结构
+                    character_map[character.strip()] = {
+                        "name": character.strip(),
+                        "description": "",
+                        "seed": random.randint(1, 10**15 - 1),
+                        "preview_image": "",
+                        "created_at": int(time.time())
+                    }
 
         # Save characters to a file
-        with open(os.path.join(character_dir, 'characters.txt'), 'w') as file:
-            json.dump(character_map, file)
+        with open(os.path.join(character_dir, 'characters.txt'), 'w', encoding='utf-8') as file:
+            json.dump(character_map, file, ensure_ascii=False, indent=2)
 
         return jsonify(character_map), 200
 
@@ -69,19 +80,38 @@ def get_local_characters():
 
 def put_characters():
     try:
-        descriptions = request.json
-        if not descriptions:
+        updates = request.json
+        if not updates:
             return jsonify({"error": "Invalid JSON"}), 400
 
         with open(os.path.join(character_dir, 'characters.txt'), 'r', encoding='utf-8') as file:
             character_map = json.load(file)
 
-        character_map.update(descriptions)
-        # Save descriptions to a file
-        with open(os.path.join(character_dir, 'characters.txt'), 'w', encoding='utf-8') as file:
-            json.dump(character_map, file)
+        # 更新角色信息，保持数据结构完整性
+        for name, data in updates.items():
+            if name in character_map:
+                if isinstance(character_map[name], str):
+                    # 兼容旧数据格式，转换为新格式
+                    character_map[name] = {
+                        "name": name,
+                        "description": data if isinstance(data, str) else data.get("description", ""),
+                        "seed": random.randint(1, 10**15 - 1),
+                        "preview_image": "",
+                        "created_at": int(time.time())
+                    }
+                else:
+                    # 更新现有数据结构
+                    if isinstance(data, str):
+                        character_map[name]["description"] = data
+                    elif isinstance(data, dict):
+                        character_map[name].update(data)
+                    character_map[name]["updated_at"] = int(time.time())
 
-        return jsonify({"message": "Descriptions updated successfully"}), 200
+        # Save updated characters to a file
+        with open(os.path.join(character_dir, 'characters.txt'), 'w', encoding='utf-8') as file:
+            json.dump(character_map, file, ensure_ascii=False, indent=2)
+
+        return jsonify({"message": "Characters updated successfully", "data": character_map}), 200
 
     except Exception as e:
         logging.error(f"Failed to put characters: {e}")
@@ -108,3 +138,67 @@ def get_random_appearance():
     except Exception as e:
         logging.error(f"Failed to get random appearance: {e}")
         return jsonify({"error": "Failed to get random appearance"}), 400
+
+def generate_character_preview():
+    """生成角色预览图片"""
+    try:
+        req = request.get_json()
+        if not req or 'character_name' not in req or 'description' not in req:
+            return jsonify({"error": "Missing character_name or description"}), 400
+
+        character_name = req['character_name']
+        description = req['description']
+        seed = req.get('seed')
+
+        # 如果没有提供种子，生成一个新的种子
+        if not seed:
+            seed = random.randint(1, 10**15 - 1)
+
+        # 读取现有角色数据
+        with open(os.path.join(character_dir, 'characters.txt'), 'r', encoding='utf-8') as file:
+            character_map = json.load(file)
+
+        # 更新角色数据
+        if character_name in character_map:
+            if isinstance(character_map[character_name], str):
+                # 转换旧格式
+                character_map[character_name] = {
+                    "name": character_name,
+                    "description": description,
+                    "seed": seed,
+                    "preview_image": "",
+                    "created_at": int(time.time())
+                }
+            else:
+                character_map[character_name]["description"] = description
+                character_map[character_name]["seed"] = seed
+                character_map[character_name]["updated_at"] = int(time.time())
+
+        # 生成角色预览图片
+        try:
+            import asyncio
+            from backend.image.image import generate_character_preview
+
+            # 异步生成角色预览图片
+            asyncio.run(generate_character_preview(character_name, description, seed))
+
+            preview_filename = f"character_{character_name}_{seed}.png"
+            character_map[character_name]["preview_image"] = f"/images/{preview_filename}"
+
+        except Exception as preview_error:
+            logging.error(f"Failed to generate preview image: {preview_error}")
+            # 即使预览生成失败，也保存角色数据
+            character_map[character_name]["preview_image"] = ""
+
+        # 保存更新的角色数据
+        with open(os.path.join(character_dir, 'characters.txt'), 'w', encoding='utf-8') as file:
+            json.dump(character_map, file, ensure_ascii=False, indent=2)
+
+        return jsonify({
+            "message": "Character preview generated successfully",
+            "character": character_map[character_name]
+        }), 200
+
+    except Exception as e:
+        logging.error(f"Failed to generate character preview: {e}")
+        return jsonify({"error": "Failed to generate character preview"}), 500

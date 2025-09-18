@@ -4,8 +4,17 @@ import React, {useEffect, useState} from 'react'
 import {showToast} from "@/app/toast";
 import {ToastContainer} from "react-toastify";
 
+interface Character {
+    name: string;
+    description: string;
+    seed: number;
+    preview_image: string;
+    created_at?: number;
+    updated_at?: number;
+}
+
 export default function CharacterExtractor() {
-    const [roles, setRoles] = useState<Record<string, string>>({})
+    const [roles, setRoles] = useState<Record<string, Character | string>>({})
     const [editedDescriptions, setEditedDescriptions] = useState<Record<string, string>>({})
     const [isLoading, setIsLoading] = useState(false)
 
@@ -55,6 +64,46 @@ export default function CharacterExtractor() {
         } catch (error) {
             showToast("失败");
             console.error('Failed to generate random description:', error)
+        }
+    }
+
+    const generateCharacterPreview = async (roleName: string) => {
+        try {
+            setIsLoading(true)
+            const description = editedDescriptions[roleName] || (typeof roles[roleName] === 'object' ? roles[roleName].description : roles[roleName])
+
+            if (!description || typeof description !== 'string') {
+                showToast("请先设置角色描述")
+                return
+            }
+
+            const response = await fetch('http://localhost:1198/api/novel/characters/preview', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    character_name: roleName,
+                    description: description
+                }),
+            })
+
+            if (response.ok) {
+                const result = await response.json()
+                // 更新角色数据
+                setRoles(prev => ({
+                    ...prev,
+                    [roleName]: result.character
+                }))
+                showToast("预览生成成功")
+            } else {
+                showToast("预览生成失败")
+            }
+        } catch (error) {
+            showToast("预览生成失败")
+            console.error('Failed to generate character preview:', error)
+        } finally {
+            setIsLoading(false)
         }
     }
 
@@ -140,51 +189,105 @@ export default function CharacterExtractor() {
                     {isLoading ? '加载中...' : '提取角色'}
                 </button>
             </div>
-            {Object.entries(roles).map(([name, description]) => (
-                <div key={name} style={{
-                    marginBottom: '20px',
-                    border: '1px solid #bdc3c7',
-                    padding: '15px',
-                    borderRadius: '5px',
-                    backgroundColor: 'white'
-                }}>
-                    <h3 style={{
-                        marginTop: '0',
-                        color: '#000000'
-                    }}>{name}</h3>
-                    <textarea
-                        value={editedDescriptions[name] ?? description}
-                        onChange={(e) => handleDescriptionChange(name, e.target.value)}
-                        style={{
-                            width: '100%',
-                            minHeight: '100px',
-                            padding: '10px',
-                            marginBottom: '10px',
-                            borderRadius: '5px',
-                            border: '1px solid #bdc3c7',
-                            backgroundColor: '#f8f8f8',
-                            color: '#000000',
-                            fontSize: '14px',
-                            resize: 'vertical'
-                        }}
-                    />
-                    <button
-                        onClick={() => generateRandomDescription(name)}
-                        style={{
-                            padding: '5px 10px',
-                            fontSize: '14px',
-                            backgroundColor: '#1a1a1a',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: '5px',
-                            cursor: 'pointer',
-                            transition: 'background-color 0.3s'
-                        }}
-                    >
-                        生成随机描述
-                    </button>
-                </div>
-            ))}
+            {Object.entries(roles).map(([name, characterData]) => {
+                const character = typeof characterData === 'object' ? characterData : { name, description: characterData, seed: 0, preview_image: '' }
+                const currentDescription = editedDescriptions[name] ?? character.description
+
+                return (
+                    <div key={name} style={{
+                        marginBottom: '20px',
+                        border: '1px solid #bdc3c7',
+                        padding: '15px',
+                        borderRadius: '5px',
+                        backgroundColor: 'white'
+                    }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                            <h3 style={{
+                                margin: '0',
+                                color: '#000000'
+                            }}>{name}</h3>
+                            {character.seed > 0 && (
+                                <span style={{
+                                    fontSize: '12px',
+                                    color: '#666',
+                                    backgroundColor: '#f0f0f0',
+                                    padding: '2px 6px',
+                                    borderRadius: '3px'
+                                }}>
+                                    种子: {character.seed}
+                                </span>
+                            )}
+                        </div>
+
+                        {/* 预览图片 */}
+                        {character.preview_image && (
+                            <div style={{ marginBottom: '10px' }}>
+                                <img
+                                    src={`http://localhost:1198${character.preview_image}`}
+                                    alt={`${name} 预览`}
+                                    style={{
+                                        maxWidth: '200px',
+                                        maxHeight: '200px',
+                                        borderRadius: '5px',
+                                        border: '1px solid #ddd'
+                                    }}
+                                />
+                            </div>
+                        )}
+
+                        <textarea
+                            value={currentDescription}
+                            onChange={(e) => handleDescriptionChange(name, e.target.value)}
+                            style={{
+                                width: '100%',
+                                minHeight: '100px',
+                                padding: '10px',
+                                marginBottom: '10px',
+                                borderRadius: '5px',
+                                border: '1px solid #bdc3c7',
+                                backgroundColor: '#f8f8f8',
+                                color: '#000000',
+                                fontSize: '14px',
+                                resize: 'vertical'
+                            }}
+                        />
+
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            <button
+                                onClick={() => generateRandomDescription(name)}
+                                style={{
+                                    padding: '5px 10px',
+                                    fontSize: '14px',
+                                    backgroundColor: '#1a1a1a',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '5px',
+                                    cursor: 'pointer',
+                                    transition: 'background-color 0.3s'
+                                }}
+                            >
+                                生成随机描述
+                            </button>
+                            <button
+                                onClick={() => generateCharacterPreview(name)}
+                                disabled={isLoading || !currentDescription}
+                                style={{
+                                    padding: '5px 10px',
+                                    fontSize: '14px',
+                                    backgroundColor: isLoading ? '#ccc' : '#4CAF50',
+                                    color: 'white',
+                                    border: 'none',
+                                    borderRadius: '5px',
+                                    cursor: isLoading ? 'not-allowed' : 'pointer',
+                                    transition: 'background-color 0.3s'
+                                }}
+                            >
+                                {isLoading ? '生成中...' : '生成预览'}
+                            </button>
+                        </div>
+                    </div>
+                )
+            })}
             {Object.keys(roles).length > 0 && (
                 <button
                     onClick={saveChanges}
